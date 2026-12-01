@@ -17,6 +17,7 @@ from src.core.security import (
     create_access_token,
     get_password_hash_signature,
     hash_password,
+    novo_pedido_liberado_em,
     validate_password_complexity,
     verify_password,
 )
@@ -500,6 +501,70 @@ class AuthService:
         db.commit()
 
         return {"message": "E-mail atualizado. Use o novo e-mail para entrar."}
+
+    def solicitar_novo_vinculo(
+        self, db: Session, email: str, senha: str
+    ) -> dict[str, str]:
+        """
+        Devolve para análise da prefeitura o cadastro de uma empresa recusada,
+        depois do prazo contado a partir da recusa.
+        """
+        empresa = db.query(Empresa).filter(mesmo_email(Empresa.email, email)).first()
+        if not empresa or not verify_password(senha, empresa.pwd_hash):
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Credenciais inválidas.",
+            )
+
+        if empresa.empresa_status != StatusVinculo.RECUSADA:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Só uma empresa com o vínculo recusado pode pedir nova análise.",
+            )
+
+        liberado_em = novo_pedido_liberado_em(empresa)
+        if datetime.now(UTC) < liberado_em:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=(
+                    "Você poderá pedir uma nova análise a partir de "
+                    f"{liberado_em:%d/%m/%Y}."
+                ),
+            )
+
+        nome_empresa = empresa.nome_fantasia or empresa.razao_social
+        db.add(
+            HistoricoCadastro(
+                empresa_id=empresa.id,
+                autor_id=empresa.id,
+                autor_nome=nome_empresa,
+                campo="empresa_status",
+                valor_anterior=StatusVinculo.RECUSADA.value,
+                valor_novo=StatusVinculo.AGUARDANDO_VALIDACAO.value,
+            )
+        )
+        empresa.empresa_status = StatusVinculo.AGUARDANDO_VALIDACAO
+        empresa.motivo_recusa = None
+        empresa.data_recusa = None
+        db.commit()
+
+        prefeitura = f"Prefeitura de {empresa.prefeitura.nome}"
+        email_service.enviar(
+            destinatario=empresa.email,
+            assunto="ArClear: pedido de nova análise enviado",
+            corpo=(
+                f"A {prefeitura} recebeu o pedido de nova análise do vínculo da "
+                f"empresa {empresa.razao_social}. Avisaremos por e-mail quando "
+                "houver uma resposta."
+            ),
+        )
+
+        return {
+            "message": (
+                f"Pedido enviado. A {prefeitura} vai analisar o cadastro de novo. "
+                "Avisaremos por e-mail."
+            )
+        }
 
     def _barrar_empresa_nao_liberada(self, empresa: Empresa) -> None:
         bloqueio = bloqueio_da_empresa(empresa)

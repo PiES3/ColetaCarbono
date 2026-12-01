@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from src.core.config import (
     ACCESS_TOKEN_EXPIRE_MINUTES,
     CONFIRM_TOKEN_EXPIRE_MINUTES,
+    DIAS_PARA_NOVO_PEDIDO_VINCULO,
     RESET_TOKEN_EXPIRE_MINUTES,
     SECRET_KEY,
 )
@@ -269,6 +270,17 @@ def get_current_user_optional(
         return None
 
 
+def novo_pedido_liberado_em(empresa: Empresa) -> datetime:
+    """
+    Data a partir da qual a empresa recusada pode pedir uma nova análise do
+    vínculo, contada a partir da recusa.
+    """
+    base = empresa.data_recusa or empresa.updated_at or datetime.now(UTC)
+    if base.tzinfo is None:
+        base = base.replace(tzinfo=UTC)
+    return base + timedelta(days=DIAS_PARA_NOVO_PEDIDO_VINCULO)
+
+
 def bloqueio_da_empresa(empresa: Empresa) -> tuple[str, str] | None:
     """
     Diz por que a empresa não pode usar o sistema, como (código, mensagem), ou
@@ -292,10 +304,18 @@ def bloqueio_da_empresa(empresa: Empresa) -> tuple[str, str] | None:
             "o vínculo da sua empresa. Avisaremos por e-mail.",
         )
     if empresa.empresa_status == StatusVinculo.RECUSADA:
-        motivo = empresa.motivo_recusa or "não informado"
+        motivo = (empresa.motivo_recusa or "não informado").rstrip(". ")
+        recusa = f"A {prefeitura} recusou o vínculo. Motivo: {motivo}."
+        liberado_em = novo_pedido_liberado_em(empresa)
+        if datetime.now(UTC) >= liberado_em:
+            return (
+                "NOVO_PEDIDO_DISPONIVEL",
+                f"{recusa} Você já pode pedir uma nova análise do cadastro.",
+            )
         return (
             "CADASTRO_RECUSADO",
-            f"A {prefeitura} recusou o vínculo. Motivo: {motivo}",
+            f"{recusa} Você poderá pedir uma nova análise a partir de "
+            f"{liberado_em:%d/%m/%Y}.",
         )
     return (
         "CADASTRO_DESASSOCIADO",

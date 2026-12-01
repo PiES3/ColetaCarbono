@@ -280,6 +280,47 @@ def test_login_refused_company_shows_reason(client: TestClient):
     assert "CNPJ fora da região" in response.json()["detail"]["mensagem"]
 
 
+def test_refused_company_can_ask_new_review_after_waiting_period(
+    client: TestClient, db: Session
+):
+    dados = nova_empresa("55991122000189", "nova_analise@teste.com")
+    login = {"email": dados["email"], "senha": dados["senha"]}
+    empresa_id = client.post("/auth/register", json=dados).json()["id"]
+    client.patch(
+        f"/empresas/{empresa_id}/status",
+        json={"novo_status": "RECUSADA", "motivo_recusa": "Documento ilegível"},
+        headers=auth_headers(client, "gestor@demo.com"),
+    )
+
+    detalhe = client.post("/auth/login", json=login).json()["detail"]
+    assert detalhe["codigo"] == "CADASTRO_RECUSADO"
+    assert "nova análise a partir de" in detalhe["mensagem"]
+
+    cedo = client.post("/auth/new-link-request", json=login)
+    assert cedo.status_code == status.HTTP_400_BAD_REQUEST
+
+    senha_errada = client.post(
+        "/auth/new-link-request", json={**login, "senha": "Outra@123"}
+    )
+    assert senha_errada.status_code == status.HTTP_401_UNAUTHORIZED
+
+    empresa = db.query(Empresa).filter(Empresa.id == empresa_id).first()
+    empresa.data_recusa = datetime.now(UTC) - timedelta(days=31)
+    db.commit()
+
+    detalhe = client.post("/auth/login", json=login).json()["detail"]
+    assert detalhe["codigo"] == "NOVO_PEDIDO_DISPONIVEL"
+
+    resposta = client.post("/auth/new-link-request", json=login)
+    assert resposta.status_code == status.HTTP_200_OK
+
+    db.expire_all()
+    empresa = db.query(Empresa).filter(Empresa.id == empresa_id).first()
+    assert empresa.empresa_status == "AGUARDANDO VALIDACAO"
+    assert empresa.motivo_recusa is None
+    assert empresa.data_recusa is None
+
+
 def test_login_wrong_password_on_pending_company_stays_generic(client: TestClient):
     dados = nova_empresa("77889900000166", "pendente_senha@teste.com")
     assert client.post("/auth/register", json=dados).status_code == 201

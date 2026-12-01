@@ -186,6 +186,24 @@ def confirmar_email(
 
 
 @router.post(
+    "/new-link-request",
+    response_model=MessageResponse,
+    summary="Pedir nova análise do vínculo depois de uma recusa",
+)
+def solicitar_novo_vinculo(
+    dados: LoginRequest, db: Annotated[Session, Depends(get_db)]
+):
+    """
+    A empresa recusada pode pedir que a prefeitura analise o cadastro de novo
+    depois do prazo definido em DIAS_PARA_NOVO_PEDIDO_VINCULO, contado a partir
+    da recusa. O cadastro volta para a fila de aprovação.
+    """
+    return auth_service.solicitar_novo_vinculo(
+        db=db, email=dados.email, senha=dados.senha
+    )
+
+
+@router.post(
     "/resend-confirmation",
     response_model=MessageResponse,
     summary="Reenviar o link de confirmação de e-mail",

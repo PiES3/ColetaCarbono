@@ -3,6 +3,7 @@ from datetime import UTC, datetime
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
+from src.core.security import novo_pedido_liberado_em
 from src.models.models import Empresa, HistoricoCadastro
 from src.schemas.enums import StatusVinculo
 from src.schemas.schemas import (
@@ -125,6 +126,9 @@ class EmpresaService:
         empresa.motivo_recusa = (
             motivo_recusa if novo_status == StatusVinculo.RECUSADA else None
         )
+        empresa.data_recusa = (
+            datetime.now(UTC) if novo_status == StatusVinculo.RECUSADA else None
+        )
 
         db.commit()
         db.refresh(empresa)
@@ -146,7 +150,9 @@ class EmpresaService:
                 assunto="ArClear: cadastro recusado pela prefeitura",
                 corpo=(
                     f"A Prefeitura de {prefeitura_nome} recusou o vínculo da "
-                    f"empresa {empresa.razao_social}. Motivo: {motivo_recusa}"
+                    f"empresa {empresa.razao_social}. Motivo: {motivo_recusa}\n\n"
+                    "Você poderá pedir uma nova análise pelo aplicativo a partir de "
+                    f"{novo_pedido_liberado_em(empresa):%d/%m/%Y}."
                 ),
             )
 

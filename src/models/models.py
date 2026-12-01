@@ -76,6 +76,7 @@ class Empresa(Base, TimestampMixin):
         SQLEnum(StatusVinculo), default=StatusVinculo.AGUARDANDO_VALIDACAO
     )
     motivo_recusa: Mapped[str | None] = mapped_column(String, nullable=True)
+    data_recusa: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     desassociacao_solicitada: Mapped[bool] = mapped_column(Boolean, default=False)
     motivo_desassociacao: Mapped[str | None] = mapped_column(String, nullable=True)
     data_solicitacao_desassociacao: Mapped[datetime | None] = mapped_column(
